@@ -1,0 +1,49 @@
+{
+    "name": "source-cascade",
+    "version": "0.1.0",
+    "description": "Query several unreliable sources in order, fall back on outages and keep the provenance of every answer",
+    "license": "MIT",
+    "type": "module",
+    "keywords": [
+        "fallback",
+        "cascade",
+        "failover",
+        "retry",
+        "circuit-breaker",
+        "timeout",
+        "provenance",
+        "resilience"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "sideEffects": false,
+    "packageManager": "pnpm@11.7.0",
+    "engines": {
+        "node": ">=22"
+    },
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json",
+        "lint": "eslint .",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "format": "prettier --write . && eslint . --fix",
+        "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@stylistic/eslint-plugin": "^5.10.0",
+        "@types/node": "~26.6.11",
+        "eslint": "^10.15.0",
+        "prettier": "^3.10.1",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.74.0",
+        "vitest": "^5.1.2"
+    }
+}

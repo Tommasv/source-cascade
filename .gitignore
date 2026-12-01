@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.DS_Store
+.idea
+.vscode
+
+docs/design.md
+AGENTS.md
+CLAUDE.md
+CONTEXT.md
+.agents
+.claude
+.codex

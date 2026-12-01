@@ -1,0 +1,17 @@
+name: source-cascade
+
+services:
+    dev:
+        image: node:24
+        working_dir: /app
+        environment:
+            COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+        volumes:
+            - .:/app
+            - pnpm-store:/pnpm-store
+        entrypoint:
+            ['sh', '-c', 'corepack enable && pnpm config set store-dir /pnpm-store >/dev/null && exec "$@"', '--']
+        command: ['pnpm', 'check']
+
+volumes:
+    pnpm-store:
