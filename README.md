@@ -82,12 +82,19 @@ if (result.status === 'found') {
 A source is a name plus an async `fetch(query, context)` function:
 
 - return `found(value, meta?)` when the source has the data,
-- return `notFound(meta?)` when the source answered that the data does not exist,
+- return `notFound(value?, meta?)` when the source answered that the data does not exist. The optional value
+  keeps whatever the source said about the missing record, for example the name of a deregistered company,
 - throw anything when the source could not answer. Throw `SourceUnavailable` to control the error code,
-  whether it is worth retrying and how long to wait.
+  whether it is worth retrying and how long to wait. It takes a message and options, or options only:
+  `new SourceUnavailable({ code: 'MAINTENANCE' })` uses the code as the message.
 
-`context.signal` is aborted on timeout, at the cascade deadline and when the caller cancels; pass it to `fetch`.
-`context.attempt` is the attempt number, starting at 1.
+The `context` argument carries:
+
+- `signal` – aborted on timeout, at the cascade deadline and when the caller cancels; pass it to `fetch`,
+- `attempt` – the attempt number, starting at 1,
+- `setMeta(meta)` – records metadata for the attempt before waiting for the answer, so that an attempt that
+  times out or is aborted still carries it (for example the request that was sent). Metadata passed to
+  `found`, `notFound` or `SourceUnavailable` takes precedence.
 
 ```ts
 import { defineSource, found, notFound, SourceUnavailable } from 'source-cascade'
@@ -118,8 +125,12 @@ const registry = defineSource<string, Company, Exchange>({
         cooldownMs: 30_000,
     },
     isRetryable: (error) => ! (error instanceof SyntaxError),
-    async fetch(id, { signal }) {
+    async fetch(id, { signal, setMeta }) {
         const url = `https://registry.example.com/companies/${encodeURIComponent(id)}`
+        setMeta({
+            url,
+            status: null,
+        })
         const response = await fetch(url, {
             signal,
         })
@@ -129,7 +140,7 @@ const registry = defineSource<string, Company, Exchange>({
         }
 
         if (response.status === 404) {
-            return notFound(exchange)
+            return notFound(null, exchange)
         }
 
         if (response.status === 429 || response.status >= 500) {
@@ -153,13 +164,15 @@ const registry = defineSource<string, Company, Exchange>({
 | `retry.factor` | `2` | Multiplier of the pause for every further retry. |
 | `retry.maxDelayMs` | none | Upper limit of the pause, including `retryAfterMs`. |
 | `retry.jitter` | `true` | Randomise the pause between 50 % and 100 % of its value. |
+| `retry.onTimeout` | `true` | Whether a timed-out attempt is retried. |
 | `circuitBreaker.failureThreshold` | `5` | Consecutive failures that open the breaker. |
 | `circuitBreaker.cooldownMs` | `30000` | How long an open breaker skips the source before letting one probe through. |
 | `maxConcurrent` | unlimited | Concurrent calls to the source; the rest wait in a queue. |
 | `isRetryable(error)` | always `true` | Decides about errors that are not `SourceUnavailable`. |
+| `now` | `Date.now` | Clock for attempt timestamps, durations and the breaker cooldown. Waiting still uses `setTimeout`. |
 
-Only failures are retried: a timeout, a thrown error or a `SourceUnavailable` with `retryable: true` (the
-default). `found` and `notFound` are answers and are never retried. A retry is skipped when its pause would
+Only failures are retried: a timeout (unless `retry.onTimeout` is `false`), a thrown error or a
+`SourceUnavailable` with `retryable: true` (the default). `found` and `notFound` are answers and are never retried. A retry is skipped when its pause would
 end after the cascade deadline.
 
 The circuit breaker counts consecutive failures; a `notFound` answer resets the count like `found` does. The
@@ -208,10 +221,16 @@ inside each source's `fetch`.
 | `onNotFound` | `'stop'` | `'stop'` treats a negative answer as final. `'continue'` keeps asking: another source may know the answer. |
 | `cache` | none | See [Cache](#cache). |
 | `onAttempt` | none | Called with every attempt as soon as it ends. |
+| `now` | `Date.now` | Clock for the deadline, skipped attempts and the default cache store. |
 
 `run(query, options)` accepts:
 
-- `signal` – cancels the run. The promise rejects with `signal.reason`, the same as `fetch`.
+- `signal` – cancels the run. By default the promise rejects with `signal.reason`, the same as `fetch`.
+- `onAbort: 'result'` – on cancellation, resolve with the result so far instead: the running attempt is
+  `aborted`, the remaining sources are `skipped`, both with code `ABORTED`.
+- `deadlineMs` or `deadlineAt` (a timestamp in milliseconds) – a deadline for this run, for example the rest of
+  a larger time budget. When the cascade has a `deadlineMs` too, the earlier one applies. A deadline that has
+  already passed skips every source.
 - `fresh` – skips the cache lookup; the new answer is still stored.
 
 ## The result
@@ -228,6 +247,7 @@ type CascadeResult<T, M> =
     }
     | {
         status: 'not_found'
+        value: T | null
         source: string
         cached: boolean
         answers: Answer<T>[]
@@ -244,7 +264,7 @@ type CascadeResult<T, M> =
 
 - `source` – the source the answer comes from.
 - `answers` – every answer that was received, in source order: `{ source, status: 'found', value }` or
-  `{ source, status: 'not_found' }`.
+  `{ source, status: 'not_found', value }`.
 - `attempts` – every attempt, in source order, including retries and skipped sources:
 
 ```ts

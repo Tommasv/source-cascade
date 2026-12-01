@@ -4,12 +4,13 @@ export interface Found<T, M = unknown> {
     meta: M | null
 }
 
-export interface NotFound<M = unknown> {
+export interface NotFound<T, M = unknown> {
     kind: 'not_found'
+    value: T | null
     meta: M | null
 }
 
-export type SourceAnswer<T, M = unknown> = Found<T, M> | NotFound<M>
+export type SourceAnswer<T, M = unknown> = Found<T, M> | NotFound<T, M>
 
 export function found<T, M = unknown>(value: T, meta: M | null = null): Found<T, M> {
     return {
@@ -19,15 +20,16 @@ export function found<T, M = unknown>(value: T, meta: M | null = null): Found<T,
     }
 }
 
-export function notFound<M = unknown>(meta: M | null = null): NotFound<M> {
+export function notFound<T = never, M = unknown>(value: T | null = null, meta: M | null = null): NotFound<T, M> {
     return {
         kind: 'not_found',
+        value,
         meta,
     }
 }
 
 export interface SourceUnavailableOptions {
-    code?: string
+    code?: string | null
     retryable?: boolean
     retryAfterMs?: number | null
     meta?: unknown
@@ -41,13 +43,15 @@ export class SourceUnavailable extends Error {
     readonly retryAfterMs: number | null
     readonly meta: unknown
 
-    constructor(message: string, options: SourceUnavailableOptions = {}) {
-        super(message, {
-            cause: options.cause,
+    constructor(message?: string | SourceUnavailableOptions, options: SourceUnavailableOptions = {}) {
+        const settings = typeof message === 'object' ? message : options
+        const code = settings.code ?? 'UNAVAILABLE'
+        super(typeof message === 'string' ? message : code, {
+            cause: settings.cause,
         })
-        this.code = options.code ?? 'UNAVAILABLE'
-        this.retryable = options.retryable ?? true
-        this.retryAfterMs = options.retryAfterMs ?? null
-        this.meta = options.meta ?? null
+        this.code = code
+        this.retryable = settings.retryable ?? true
+        this.retryAfterMs = settings.retryAfterMs ?? null
+        this.meta = settings.meta ?? null
     }
 }

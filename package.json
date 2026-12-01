@@ -1,6 +1,6 @@
 {
     "name": "source-cascade",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Query several unreliable sources in order, fall back on outages and keep the provenance of every answer",
     "license": "MIT",
     "type": "module",

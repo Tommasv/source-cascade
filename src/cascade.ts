@@ -11,10 +11,14 @@ export interface CascadeOptions<Q, T, M = unknown> {
     onNotFound?: 'stop' | 'continue'
     cache?: CacheOptions<Q, T>
     onAttempt?: (attempt: Attempt<M>) => void
+    now?: () => number
 }
 
 export interface RunOptions {
     signal?: AbortSignal
+    onAbort?: 'reject' | 'result'
+    deadlineMs?: number
+    deadlineAt?: number
     fresh?: boolean
 }
 
@@ -34,7 +38,10 @@ export function createCascade<Q, T, M = unknown>(
     const settleAll = options.settle === 'all'
     const stopOnNotFound = (options.onNotFound ?? 'stop') === 'stop'
     const cache = options.cache
-    const store = cache?.store ?? createMemoryStore<T>()
+    const now = options.now ?? (() => Date.now())
+    const store = cache?.store ?? createMemoryStore<T>({
+        now,
+    })
 
     const isDecisive = (answer: SourceAnswer<T, M> | null): boolean =>
         answer !== null && (answer.kind === 'found' || stopOnNotFound)
@@ -48,7 +55,7 @@ export function createCascade<Q, T, M = unknown>(
             message: errorMessage(reason),
             error: null,
             meta: null,
-            startedAt: new Date(),
+            startedAt: new Date(now()),
             durationMs: 0,
         }
         options.onAttempt?.(attempt)
@@ -108,6 +115,10 @@ export function createCascade<Q, T, M = unknown>(
             return true
         }
 
+        if (controller.signal.aborted) {
+            return sources.map((source) => skippedRun(source, controller.signal.reason))
+        }
+
         await Promise.all(
             sources.map(async (source, index) => {
                 runs[index] = await source.run(query, {
@@ -141,6 +152,7 @@ export function createCascade<Q, T, M = unknown>(
         return {
             source: run.source,
             status: 'not_found',
+            value: run.answer.value,
         }
     }
 
@@ -163,6 +175,7 @@ export function createCascade<Q, T, M = unknown>(
 
         return {
             status: 'not_found',
+            value: winner.value,
             source: winner.source,
             cached,
             answers,
@@ -185,7 +198,11 @@ export function createCascade<Q, T, M = unknown>(
     return {
         async run(query, runOptions = {}) {
             const external = runOptions.signal
-            external?.throwIfAborted()
+            const rejectOnAbort = (runOptions.onAbort ?? 'reject') === 'reject'
+
+            if (rejectOnAbort) {
+                external?.throwIfAborted()
+            }
 
             if (cache && ! runOptions.fresh) {
                 const hit = await store.get(cache.key(query))
@@ -197,15 +214,26 @@ export function createCascade<Q, T, M = unknown>(
 
             const controller = new AbortController()
             const forward = () => controller.abort(external?.reason)
-            const deadlineMs = options.deadlineMs
-            const deadlineAt = deadlineMs === undefined ? undefined : Date.now() + deadlineMs
-            const timer =
-                deadlineMs === undefined
-                    ? null
-                    : setTimeout(
-                        () => controller.abort(new Interruption('DEADLINE', 'Cascade deadline exceeded')),
-                        deadlineMs,
-                    )
+            const startedAt = now()
+            const deadlines = [
+                options.deadlineMs === undefined ? Infinity : startedAt + options.deadlineMs,
+                runOptions.deadlineMs === undefined ? Infinity : startedAt + runOptions.deadlineMs,
+                runOptions.deadlineAt ?? Infinity,
+            ]
+            const earliest = Math.min(...deadlines)
+            const deadlineAt = earliest === Infinity ? undefined : earliest
+            const expire = () => controller.abort(new Interruption('DEADLINE', 'Cascade deadline exceeded'))
+            const expired = deadlineAt !== undefined && deadlineAt <= startedAt
+            const timer = deadlineAt === undefined || expired ? null : setTimeout(expire, deadlineAt - startedAt)
+
+            if (expired) {
+                expire()
+            }
+
+            if (external?.aborted) {
+                forward()
+            }
+
             external?.addEventListener('abort', forward, {
                 once: true,
             })
@@ -215,7 +243,11 @@ export function createCascade<Q, T, M = unknown>(
                     mode === 'parallel'
                         ? await runParallel(query, controller, deadlineAt)
                         : await runSequential(query, controller.signal, deadlineAt)
-                external?.throwIfAborted()
+
+                if (rejectOnAbort) {
+                    external?.throwIfAborted()
+                }
+
                 const attempts = runs.flatMap((run) => run.attempts)
                 const answers = runs.map(toAnswer).filter((answer) => answer !== null)
                 const winner = stopOnNotFound

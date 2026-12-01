@@ -17,7 +17,7 @@ export interface Circuit {
     snapshot(): CircuitState
 }
 
-export function createCircuit(options: CircuitBreakerOptions | undefined): Circuit {
+export function createCircuit(options: CircuitBreakerOptions | undefined, now: () => number): Circuit {
     const threshold = options ? (options.failureThreshold ?? 5) : Infinity
     const cooldownMs = options?.cooldownMs ?? 30_000
     let failures = 0
@@ -28,7 +28,7 @@ export function createCircuit(options: CircuitBreakerOptions | undefined): Circu
             return 'closed'
         }
 
-        return Date.now() - openedAt >= cooldownMs ? 'half_open' : 'open'
+        return now() - openedAt >= cooldownMs ? 'half_open' : 'open'
     }
 
     return {
@@ -56,7 +56,7 @@ export function createCircuit(options: CircuitBreakerOptions | undefined): Circu
             failures++
 
             if (probing || failures >= threshold) {
-                openedAt = Date.now()
+                openedAt = now()
             }
 
             probing = false

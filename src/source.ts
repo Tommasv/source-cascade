@@ -10,21 +10,24 @@ export interface RetryOptions {
     factor?: number
     maxDelayMs?: number
     jitter?: boolean
+    onTimeout?: boolean
 }
 
-export interface SourceContext {
+export interface SourceContext<M = unknown> {
     signal: AbortSignal
     attempt: number
+    setMeta(meta: M): void
 }
 
 export interface SourceDefinition<Q, T, M = unknown> {
     name: string
-    fetch(query: Q, context: SourceContext): Promise<SourceAnswer<T, M>>
+    fetch(query: Q, context: SourceContext<M>): Promise<SourceAnswer<T, M>>
     timeoutMs?: number
     retry?: RetryOptions
     circuitBreaker?: CircuitBreakerOptions
     maxConcurrent?: number
     isRetryable?(error: unknown): boolean
+    now?: () => number
 }
 
 export interface SourceRunOptions<M = unknown> {
@@ -58,7 +61,8 @@ interface AttemptResult<T, M> {
 
 export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, T, M>): Source<Q, T, M> {
     const name = definition.name
-    const circuit = createCircuit(definition.circuitBreaker)
+    const now = definition.now ?? (() => Date.now())
+    const circuit = createCircuit(definition.circuitBreaker, now)
     const limiter = createLimiter(definition.maxConcurrent)
     const maxAttempts = Math.max(1, definition.retry?.attempts ?? 1)
     const idle = new AbortController().signal
@@ -72,7 +76,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
         attempt,
         ...fields,
         startedAt: new Date(startedAt),
-        durationMs: Date.now() - startedAt,
+        durationMs: now() - startedAt,
     })
 
     const retryDelay = (attempt: number, retryAfterMs: number | null): number => {
@@ -89,7 +93,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
     }
 
     const attemptOnce = async (query: Q, attempt: number, signal: AbortSignal): Promise<AttemptResult<T, M>> => {
-        const queuedAt = Date.now()
+        const queuedAt = now()
         const release = await limiter.acquire(signal).catch(() => null)
 
         if (release === null || signal.aborted) {
@@ -109,7 +113,8 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
             }
         }
 
-        const startedAt = Date.now()
+        const startedAt = now()
+        let contextMeta: M | null = null
         const controller = new AbortController()
         const forward = () => controller.abort(signal.reason)
         let timedOut = false
@@ -130,6 +135,9 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
                     definition.fetch(query, {
                         signal: controller.signal,
                         attempt,
+                        setMeta: (meta) => {
+                            contextMeta = meta
+                        },
                     }),
                 )
             })
@@ -142,7 +150,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
                     code: null,
                     message: null,
                     error: null,
-                    meta: answer.meta,
+                    meta: answer.meta ?? contextMeta,
                 }),
                 answer,
                 failure: null,
@@ -157,11 +165,11 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
                         code: 'TIMEOUT',
                         message: errorMessage(controller.signal.reason),
                         error: null,
-                        meta: null,
+                        meta: contextMeta,
                     }),
                     answer: null,
                     failure: {
-                        retryable: true,
+                        retryable: definition.retry?.onTimeout ?? true,
                         retryAfterMs: null,
                     },
                 }
@@ -176,7 +184,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
                         code: interruptionCode(signal.reason),
                         message: errorMessage(signal.reason),
                         error: null,
-                        meta: null,
+                        meta: contextMeta,
                     }),
                     answer: null,
                     failure: null,
@@ -192,7 +200,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
                     code: unavailable?.code ?? 'ERROR',
                     message: errorMessage(error),
                     error,
-                    meta: (unavailable?.meta ?? null) as M | null,
+                    meta: (unavailable?.meta ?? contextMeta) as M | null,
                 }),
                 answer: null,
                 failure: {
@@ -224,7 +232,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
             for (let attempt = 1; attempt <= maxAttempts && ! signal.aborted; attempt++) {
                 if (! circuit.tryEnter()) {
                     push(
-                        record(attempt, Date.now(), {
+                        record(attempt, now(), {
                             outcome: 'skipped',
                             code: 'CIRCUIT_OPEN',
                             message: 'Circuit breaker is open',
@@ -252,7 +260,7 @@ export function defineSource<Q, T, M = unknown>(definition: SourceDefinition<Q, 
 
                 const delay = retryDelay(attempt, result.failure.retryAfterMs)
 
-                if (options.deadlineAt !== undefined && Date.now() + delay >= options.deadlineAt) {
+                if (options.deadlineAt !== undefined && now() + delay >= options.deadlineAt) {
                     break
                 }
 

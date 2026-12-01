@@ -87,6 +87,7 @@ describe('parallel cascade', () => {
             {
                 source: 'secondary',
                 status: 'not_found',
+                value: null,
             },
         ])
     })

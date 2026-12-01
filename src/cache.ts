@@ -16,10 +16,12 @@ export interface CacheOptions<Q, T> {
 
 export interface MemoryStoreOptions {
     maxEntries?: number
+    now?: () => number
 }
 
 export function createMemoryStore<T>(options: MemoryStoreOptions = {}): CacheStore<T> {
     const maxEntries = options.maxEntries ?? 1000
+    const now = options.now ?? (() => Date.now())
     const entries = new Map<string, {
         answer: Answer<T>
         expiresAt: number
@@ -33,7 +35,7 @@ export function createMemoryStore<T>(options: MemoryStoreOptions = {}): CacheSto
                 return undefined
             }
 
-            if (entry.expiresAt <= Date.now()) {
+            if (entry.expiresAt <= now()) {
                 entries.delete(key)
 
                 return undefined
@@ -45,7 +47,7 @@ export function createMemoryStore<T>(options: MemoryStoreOptions = {}): CacheSto
             entries.delete(key)
             entries.set(key, {
                 answer,
-                expiresAt: Date.now() + ttlMs,
+                expiresAt: now() + ttlMs,
             })
 
             for (const oldest of entries.keys()) {

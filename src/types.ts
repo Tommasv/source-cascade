@@ -21,6 +21,7 @@ export type Answer<T> =
     | {
         source: string
         status: 'not_found'
+        value: T | null
     }
 
 interface ResultBase<T, M> {
@@ -37,6 +38,7 @@ export interface FoundResult<T, M = unknown> extends ResultBase<T, M> {
 
 export interface NotFoundResult<T, M = unknown> extends ResultBase<T, M> {
     status: 'not_found'
+    value: T | null
     source: string
     cached: boolean
 }
