@@ -17,9 +17,31 @@ numbers, exchange rates, geocoding, parcel tracking.
 
 ## Install
 
+The package is not published to npm yet. Install it from the Git repository; it builds itself through its
+`prepare` script.
+
+With npm:
+
 ```sh
-npm install source-cascade
+npm install git+https://gitlab.com/porque-cartmans-git/source-cascade.git#v0.2.0
 ```
+
+pnpm 11 runs build scripts of Git dependencies only when they are allowed, and the allowance is tied to the
+exact commit. Pin the commit of the release:
+
+```sh
+pnpm add git+https://gitlab.com/porque-cartmans-git/source-cascade.git#251ebf3c375accafd6f9e5385d19a7c6432ea891
+```
+
+and allow its archive in `pnpm-workspace.yaml` (pnpm prints the exact key when it is missing):
+
+```yaml
+allowBuilds:
+    source-cascade@https://gitlab.com/porque-cartmans-git/source-cascade/-/archive/251ebf3c375accafd6f9e5385d19a7c6432ea891/source-cascade-251ebf3c375accafd6f9e5385d19a7c6432ea891.tar.gz: true
+```
+
+When the library is a dependency of a workspace package, `pnpm deploy` treats it as an exotic subdependency
+and refuses it. Pass `--config.block-exotic-subdeps=false` to that command only.
 
 ## Quick start
 
