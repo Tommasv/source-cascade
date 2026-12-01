@@ -4,7 +4,7 @@ import { styleRules, stylistic } from './eslint.style.js'
 
 export default tseslint.config(
     {
-        ignores: ['dist', 'coverage'],
+        ignores: ['dist', 'coverage', '.pnpm-store'],
     },
     js.configs.recommended,
     ...tseslint.configs.strict,
