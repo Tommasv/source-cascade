@@ -23,21 +23,21 @@ The package is not published to npm yet. Install it from the Git repository; it 
 With npm:
 
 ```sh
-npm install git+https://gitlab.com/porque-cartmans-git/source-cascade.git#v0.2.0
+npm install git+https://github.com/Tommasv/source-cascade.git#v0.2.0
 ```
 
 pnpm 11 runs build scripts of Git dependencies only when they are allowed, and the allowance is tied to the
 exact commit. Pin the commit of the release:
 
 ```sh
-pnpm add git+https://gitlab.com/porque-cartmans-git/source-cascade.git#251ebf3c375accafd6f9e5385d19a7c6432ea891
+pnpm add git+https://github.com/Tommasv/source-cascade.git#251ebf3c375accafd6f9e5385d19a7c6432ea891
 ```
 
 and allow its archive in `pnpm-workspace.yaml` (pnpm prints the exact key when it is missing):
 
 ```yaml
 allowBuilds:
-    source-cascade@https://gitlab.com/porque-cartmans-git/source-cascade/-/archive/251ebf3c375accafd6f9e5385d19a7c6432ea891/source-cascade-251ebf3c375accafd6f9e5385d19a7c6432ea891.tar.gz: true
+    source-cascade@https://codeload.github.com/Tommasv/source-cascade/tar.gz/251ebf3c375accafd6f9e5385d19a7c6432ea891: true
 ```
 
 When the library is a dependency of a workspace package, `pnpm deploy` treats it as an exotic subdependency
